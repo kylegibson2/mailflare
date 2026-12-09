@@ -18,7 +18,7 @@ const reasonKeys: Record<SenderWarningReason, TranslationKey> = {
 /** Compact warning for a collapsed thread card. */
 export function SenderCheckBadge({ message, className }: SenderCheckBadgeProps) {
 	const { t } = useLanguage();
-	const { authentication } = useMessageAuthentication(message.id, message.direction);
+	const { authentication } = useMessageAuthentication(message.id, message.direction, false);
 	const warning = getSenderWarning(message, authentication);
 	if (!warning) return null;
 	return (
@@ -41,10 +41,8 @@ export function SenderCheckNotice({
 	className,
 }: SenderCheckNoticeProps) {
 	const { t } = useLanguage();
-	const { authentication } = useMessageAuthentication(message.id, message.direction);
+	const { authentication } = useMessageAuthentication(message.id, message.direction, announce || detailsOpen);
 	const warning = getSenderWarning(message, authentication);
-
-	if (!warning) return null;
 
 	return (
 		<div role={announce ? "status" : undefined} className={warning ? className : undefined}>

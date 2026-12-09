@@ -23,7 +23,7 @@ type Placement = { left: number; top?: number; bottom?: number; maxHeight: numbe
  * edited, deleted or added to there. Once the cursor goes into a note the
  * popover stays until a click outside it or Escape.
  */
-export function MessageNotesPopover({ messageId, count, preview }: { messageId: string; count?: number; preview?: string }) {
+export function MessageNotesPopover({ messageId, conversationKey, count, preview }: { messageId: string; conversationKey?: string; count?: number; preview?: string }) {
 	const { t } = useLanguage();
 	const [armed, setArmed] = useState(false);
 	const [open, setOpen] = useState(false);
@@ -59,13 +59,20 @@ export function MessageNotesPopover({ messageId, count, preview }: { messageId: 
 
 	useEffect(() => {
 		if (!open) return;
+		// The popover is itself role=dialog; only dialogs opened over it (the delete confirm) are foreign.
+		function inForeignDialog(target: EventTarget | null) {
+			const dialog = target instanceof Element ? target.closest('[role="dialog"], [role="alertdialog"]') : null;
+			return !!dialog && !panelRef.current?.contains(dialog);
+		}
 		function onPointerDown(event: PointerEvent) {
 			const target = event.target as Node;
 			if (triggerRef.current?.contains(target) || panelRef.current?.contains(target)) return;
+			// The delete confirmation is a portaled dialog; interacting with it must not close the popover.
+			if (inForeignDialog(event.target)) return;
 			close();
 		}
 		function onKeyDown(event: KeyboardEvent) {
-			if (event.key === "Escape") close();
+			if (event.key === "Escape" && !inForeignDialog(event.target)) close();
 		}
 		document.addEventListener("pointerdown", onPointerDown, true);
 		document.addEventListener("keydown", onKeyDown);
@@ -148,7 +155,7 @@ export function MessageNotesPopover({ messageId, count, preview }: { messageId: 
 			onClick={(event: MouseEvent) => event.stopPropagation()}
 		>
 			{armed ? (
-				<ConversationNotesProvider messageId={messageId} emails={NO_EMAILS}>
+				<ConversationNotesProvider messageId={messageId} conversationKey={conversationKey} emails={NO_EMAILS}>
 					<Trigger fallbackCount={count ?? 0} label={label} expanded={open} onToggle={() => (open ? close() : (setArmed(true), setOpen(true)))} />
 					{panel}
 				</ConversationNotesProvider>

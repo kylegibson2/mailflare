@@ -2,8 +2,8 @@
 import { confirmDestructive } from "@/components/ui/confirm-dialog";
 
 import { authFetch } from "@/lib/auth/client";
-import { useParams } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { usePathname } from "next/navigation";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowDownToLine, Cloud, ExternalLink } from "@/components/icons";
 import { useLanguage } from "@/components/language-provider";
 import { formatUserDate } from "@/lib/time/utils";
@@ -12,6 +12,7 @@ import { useSelectedMailbox } from "@/components/mailbox-provider";
 import { ContactDetailsTrigger } from "@/components/contacts/contact-details";
 import { ContactAvatar } from "@/components/contacts/contact-avatar";
 import { MessageActions } from "@/components/message-actions/message-actions";
+import { MessageReplyBar } from "@/components/message-actions/message-reply-bar";
 import { MessageAttachmentViewer } from "@/components/message-attachment-viewer";
 import { MessageAttachmentCard } from "@/components/message-attachment-card";
 import { MessageInviteCard } from "@/components/message-invite-card";
@@ -22,6 +23,7 @@ import { usePageLoading } from "@/components/page-loading";
 import { PreviousMessage } from "@/components/previous-message";
 import { ConversationThread } from "@/components/messages/conversation-thread";
 import { getConversationSender } from "@/components/messages/conversation-thread-utils";
+import { ConversationLabels } from "@/components/labels/conversation-labels";
 import { ConversationNotes } from "@/components/messages/conversation-notes";
 import { ConversationNotesProvider } from "@/components/messages/conversation-notes-context";
 import { MessageDetailNavigation } from "@/components/messages/message-detail-navigation";
@@ -31,20 +33,21 @@ import { formatScheduledSendTime } from "@/components/messages/scheduled-send-ut
 import { QuotedEmailToggle } from "@/components/messages/quoted-email-toggle";
 import { ThreadMessageActions } from "@/components/messages/thread-message-actions";
 import { MessageUnsubscribeButton } from "@/components/messages/unsubscribe-button";
-import { MessageDetailsPanel } from "@/components/messages/message-details-panel";
+import { MessageDetailsPopover } from "@/components/messages/message-details-panel";
 import { SenderCheckNotice } from "@/components/messages/sender-check-notice";
 import { useMessageThread } from "@/components/messages/use-message-thread";
 import { useLatestMessagesFirst } from "@/components/messages/use-latest-messages-first";
 import { useMessageListVisibility } from "@/components/messages/message-list-visibility";
+import { subscribePendingOverlay } from "@/lib/messages/field-store";
 import { splitEmailAddressList } from "@/lib/email/address";
 import { findInviteAttachment } from "@/lib/calendar/invite-attachment";
 import { formatRecipientAddressList, type RecipientAddressStyle } from "@/lib/email/recipient-display";
 import { RecipientList } from "@/components/messages/recipient-list";
+import { useMailboxSenderOptions } from "@/components/use-mailbox-sender-options";
 import { useShowFullRecipientAddresses } from "@/components/messages/use-show-full-recipient-addresses";
 import type { MessageAttachment, MessageDetailResponse } from "./types";
 import {
   fetchMessageDetail,
-  fetchMessageMetadata,
   getCachedMessageDetailForDisplay,
   getMessageBodyDisplay,
   getMessageHeaderParties,
@@ -65,13 +68,14 @@ import { useMailingListBanner } from "@/components/messages/use-mailing-list-ban
 const EMPTY_ATTACHMENTS: MessageAttachment[] = [];
 
 export default function MessageDetailPage() {
-  const params = useParams<{ messageId: string }>();
-  return <MessageDetailContent key={params.messageId} messageId={params.messageId} />;
+  // From the URL, not route params: opening a message changes only the URL.
+  const messageId = usePathname().split("/").filter(Boolean).pop() ?? "";
+  return <MessageDetailContent key={messageId} messageId={messageId} />;
 }
 
 function MessageDetailContent({ messageId }: { messageId: string }) {
   const { t } = useLanguage();
-  const { selectedMailbox, mailboxes } = useSelectedMailbox();
+  const { selectedMailbox, mailboxes: mailboxOptions } = useSelectedMailbox();
   const [data, setData] = useState<MessageDetailResponse | null>(
     () => getCachedMessageDetailForDisplay(messageId) ?? null,
   );
@@ -93,14 +97,27 @@ function MessageDetailContent({ messageId }: { messageId: string }) {
   const remote = useRemoteContent(
     data?.message ? getEmailAddress(data.message.fromAddr) : undefined,
     data?.message?.status === "spam",
+    !!data?.body,
   );
   const { visible: messageListVisible } = useMessageListVisibility();
   usePageLoading(loading, true);
-  const thread = useMessageThread(messageId, data?.message?.threadId);
+  const thread = useMessageThread(messageId, data?.thread ? data.message?.threadId : undefined, data?.thread);
+  const mailboxes = useMailboxSenderOptions(mailboxOptions, !!data?.body && data.message?.direction === "inbound");
   const assistantVisible = useAssistantOpen();
   const isAnyPanelVisible = messageListVisible || assistantVisible;
   const { scrollRef, scrolled, handleScroll } = useMessageContentScroll(messageId, loading);
   const [unsubBannerDismissed, dismissUnsubBanner] = useMailingListBanner(messageId);
+  // A browser/server response can race the explicit read this reader sends when
+  // opening an unread message. Only that operation may preserve read=true.
+  const openingRead = useRef(false);
+
+  function markMessageReadOnOpen(id: string) {
+    if (openingRead.current) return;
+    openingRead.current = true;
+    void markMessageRead(id).finally(() => {
+      openingRead.current = false;
+    });
+  }
 
   useEffect(() => {
     let cancelled = false;
@@ -110,24 +127,19 @@ function MessageDetailContent({ messageId }: { messageId: string }) {
       if (cachedData?.message) {
         setData(cachedData);
         setLoading(false);
-        if (!cachedData.message.read) void markMessageRead(cachedData.message.id);
-        if (cachedData.body) {
+        if (!cachedData.message.read) markMessageReadOnOpen(cachedData.message.id);
+        if (cachedData.body && cachedData.attachments !== undefined && cachedData.thread !== undefined) {
           setBodyPending(false);
-          if (cachedData.attachments !== undefined) return;
-          try {
-            const metadata = await fetchMessageMetadata(messageId);
-            if (!cancelled) setData((current) => current ? { ...current, ...metadata } : current);
-          } catch { /* Metadata is optional. */ }
           return;
         }
-        setBodyPending(true);
+        setBodyPending(!cachedData.body);
         setBodyError(false);
         try {
           const full = await fetchMessageDetail(messageId, true);
           if (!cancelled) {
-            setData((current) => {
-              // A prefetched body may predate the read flip.
-              if (current?.message?.read && full.message) return { ...full, message: { ...full.message, read: true } };
+            setData(() => {
+              // A prefetched body may predate the opening read request.
+              if (openingRead.current && full.message) return { ...full, message: { ...full.message, read: true } };
               return full;
             });
             setBodyPending(false);
@@ -145,7 +157,7 @@ function MessageDetailContent({ messageId }: { messageId: string }) {
       if (!cancelled) {
         setData(nextData);
         setLoading(false);
-        if ("message" in nextData && nextData.message && !nextData.message.read) void markMessageRead(nextData.message.id);
+        if ("message" in nextData && nextData.message && !nextData.message.read) markMessageReadOnOpen(nextData.message.id);
       }
     }
 
@@ -155,20 +167,54 @@ function MessageDetailContent({ messageId }: { messageId: string }) {
     };
   }, [messageId]);
 
-  // A bulk read/unread action can include the message that is already open.
-  // Keep the mounted reader in sync with the cache instead of remounting it.
+  // Read, star and membership changes (including undo) can target the message
+  // that is already open. Keep the mounted reader in sync with the detail cache;
+  // if a failed/skipped undo invalidated it, fetch the server value explicitly.
   useEffect(() => {
-    function syncCachedReadState() {
+    let cancelled = false;
+    function syncCachedState() {
       const cached = getCachedMessageDetailForDisplay(messageId);
-      if (!cached?.message) return;
-      const cachedRead = cached.message.read;
+      if (!cached?.message) {
+        void fetchMessageDetail(messageId, true).then((nextData) => {
+          if (cancelled || !("message" in nextData) || !nextData.message) return;
+          const nextMessage = nextData.message;
+          setData((current) => {
+            if (!current?.message) return nextData;
+            // Only the explicit opening read may still be in flight; a
+            // legitimate unread/timeout result must remain unread.
+            const keepRead = openingRead.current;
+            return { ...nextData, message: keepRead ? { ...nextMessage, read: true } : nextMessage };
+          });
+        }).catch(() => undefined);
+        return;
+      }
+      const cachedMessage = cached.message;
       setData((current) => {
-        if (!current?.message || current.message.read === cachedRead) return current;
-        return { ...current, message: { ...current.message, read: cachedRead } };
+        if (!current?.message) return current;
+        const next = {
+          read: cachedMessage.read,
+          starred: cachedMessage.starred,
+          status: cachedMessage.status,
+          folderId: cachedMessage.folderId,
+          snoozedUntil: cachedMessage.snoozedUntil,
+        };
+        if (
+          current.message.read === next.read
+          && current.message.starred === next.starred
+          && current.message.status === next.status
+          && current.message.folderId === next.folderId
+          && current.message.snoozedUntil === next.snoozedUntil
+        ) return current;
+        return { ...current, message: { ...current.message, ...next } };
       });
     }
-    window.addEventListener("mailflare:messages-changed", syncCachedReadState);
-    return () => window.removeEventListener("mailflare:messages-changed", syncCachedReadState);
+    window.addEventListener("mailflare:messages-changed", syncCachedState);
+    const unsubscribePending = subscribePendingOverlay(syncCachedState);
+    return () => {
+      cancelled = true;
+      window.removeEventListener("mailflare:messages-changed", syncCachedState);
+      unsubscribePending();
+    };
   }, [messageId]);
 
   async function retryBody() {
@@ -176,8 +222,8 @@ function MessageDetailContent({ messageId }: { messageId: string }) {
     setBodyError(false);
     try {
       const full = await fetchMessageDetail(messageId, true);
-      setData((current) => {
-        if (current?.message?.read && full.message) return { ...full, message: { ...full.message, read: true } };
+      setData(() => {
+        if (openingRead.current && full.message) return { ...full, message: { ...full.message, read: true } };
         return full;
       });
       setBodyPending(false);
@@ -274,10 +320,10 @@ function MessageDetailContent({ messageId }: { messageId: string }) {
     : formatUserDate(message.createdAt, withTime
       ? { month: "short", day: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }
       : { month: "short", day: "2-digit", year: "numeric" });
-  return (<ConversationNotesProvider key={message.threadId ?? message.id} messageId={message.id} emails={noteEmails}>
+  return (<ConversationNotesProvider key={message.threadId ?? message.id} messageId={message.id} conversationKey={JSON.stringify([message.mailboxId, message.threadId ?? message.id])} emails={noteEmails}>
 
     <div className={clsx("flex py-2 h-12 items-center px-2 border-b sticky top-0 bg-white z-40 gap-3", scrolled ? "border-neutral-200" : "border-transparent")}>
-      <MessageReadingHeaderButton assistantVisible={assistantVisible} />
+      <MessageReadingHeaderButton />
       {/* <div className="min-w-0 flex-1" /> */}
       {/* <div className="flex items-center flex-row gap-6">
 					<Link
@@ -302,17 +348,20 @@ function MessageDetailContent({ messageId }: { messageId: string }) {
         message={message}
         messageMeta={message}
         bodyHtml={body?.htmlBody}
+        category={message.category}
+        senderKey={message.senderAddress}
       />
       <MessageDetailNavigation messageId={message.id} unread={message.direction === "inbound" && !message.read} />
     </div>
 
     <div ref={scrollRef} onScroll={handleScroll} className="h-full overflow-y-auto overscroll-contain scrollbar-gutter-stable flex-1 min-h-0">
-      <h1 className={clsx("sm:pl-[78px] px-4 pb-2 pt-2 text-2xl text-neutral-900 sm:pr-6")} title={message.subject ?? t("list.noSubject")}>
-        {message.subject ?? t("list.noSubject")}
+      <h1 className={clsx("sm:pl-[var(--reader-indent,30px)] px-4 pb-2 pt-2 text-2xl text-neutral-900 sm:pr-6")} title={message.subject ?? t("list.noSubject")}>
+        <span className="align-middle">{message.subject ?? t("list.noSubject")}</span>
+        <ConversationLabels messageId={message.id} className="ml-2 align-middle" />
       </h1>
-      <MessageInviteCard key={message.id} messageId={message.id} hasCalendarAttachment={!!findInviteAttachment(attachments)} className={clsx("sm:ml-[78px] mx-4 mb-3 sm:mr-6")} />
+      <MessageInviteCard key={message.id} messageId={message.id} hasCalendarAttachment={!!findInviteAttachment(attachments)} className={clsx("sm:ml-[var(--reader-indent,30px)] mx-4 mb-3 sm:mr-6")} />
       <ConversationNotes
-        className={clsx("sm:pl-[78px] px-4 sm:pr-6")}
+        className={clsx("sm:pl-[var(--reader-indent,30px)] px-4 sm:pr-6")}
       />
       {/* <div className="px-6">
         <div className="mx-auto w-full max-w-[640px]">
@@ -342,8 +391,8 @@ function MessageDetailContent({ messageId }: { messageId: string }) {
           {canUnsubscribe && !unsubBannerDismissed && (
             <MailingListBanner messageId={message.id} onDismiss={dismissUnsubBanner} />
           )}
-          <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1 px-4 pb-2 sm:px-0 sm:pl-[78px]">
-            <div className="flex min-w-0 items-start gap-3">
+          <div className="flex items-start justify-between gap-x-3 px-4 pb-2 sm:px-0 sm:pl-[78px]">
+            <div className="flex min-w-0 flex-1 items-start gap-3">
               <ContactAvatar
                 mailboxId={message.mailboxId}
                 address={message.fromAddr}
@@ -355,56 +404,62 @@ function MessageDetailContent({ messageId }: { messageId: string }) {
                 className="mt-2 sm:-ml-12"
               />
               <div className="flex-1 min-w-0">
-                <p className="text-sm text-neutral-900 mt-1.25 flex flex-row items-center gap-1 w-full  overflow-hidden">
-                  <b className="whitespace-nowrap">
-                    {message.direction === "inbound" ? (
-                      <ContactDetailsTrigger
-                        mailboxId={message.mailboxId}
-                        address={message.fromAddr}
-                        name={fromName}
-                      />
-                    ) : (
-                      fromName
-                    )}
-                  </b>{" "}
-                  <span className="hidden sm:block text-neutral-500 text-xs flex-1 overflow-hidden text-ellipsis min-w-0">&lt;{fromAddress}&gt;</span>
+                <p className="text-neutral-900 mt-1.25 flex flex-row items-center gap-1 w-full overflow-hidden">
+                  {/* Name and address keep their full width; the button is clipped first. */}
+                  <span className="max-w-full shrink-0 truncate">
+                    <b className="[&_button]:max-w-full [&_button]:truncate [&_button]:align-bottom">
+                      {message.direction === "inbound" ? (
+                        <ContactDetailsTrigger
+                          mailboxId={message.mailboxId}
+                          address={message.fromAddr}
+                          name={fromName}
+                        />
+                      ) : (
+                        fromName
+                      )}
+                    </b>
+                    <span className="ml-1 hidden text-sm text-neutral-500 sm:inline">&lt;{fromAddress}&gt;</span>
+                  </span>
                   {canUnsubscribe && unsubBannerDismissed && (
-                    <MessageUnsubscribeButton key={message.id} messageId={message.id} />
+                    <span className="shrink-0">
+                      <MessageUnsubscribeButton key={message.id} messageId={message.id} />
+                    </span>
                   )}
                 </p>
-                <p className="text-xs text-neutral-500">
-                  {t("source.to").toLowerCase()}{" "}
-                  <RecipientList
-                    entries={toEntries}
-                    mailboxId={message.mailboxId}
-                    style={showFullRecipientAddresses ? "full" : "address"}
-                  />
-                </p>
+                <div className="flex items-center gap-1 text-xs text-neutral-500">
+                  <p className="min-w-0 truncate [&_button]:max-w-full [&_button]:truncate [&_button]:align-bottom">
+                    {t("source.to").toLowerCase()}{" "}
+                    <RecipientList
+                      entries={toEntries}
+                      mailboxId={message.mailboxId}
+                      style={showFullRecipientAddresses ? "full" : "address"}
+                    />
+                  </p>
+                  <MessageDetailsPopover message={message} open={detailsOpen} onOpenChange={setDetailsOpen} />
+                </div>
                 <div className="sm:hidden flex items-center gap-2 text-xs text-neutral-500">
                   <span>{messageDate(false)}</span>
                 </div>
                 {ccEntries.length > 0 && (
-                  <p className="text-xs text-neutral-500">
+                  <p className="truncate text-xs text-neutral-500 [&_button]:max-w-full [&_button]:truncate [&_button]:align-bottom">
                     {t("message.cc")} <RecipientList entries={ccEntries} mailboxId={message.mailboxId} style={showFullRecipientAddresses ? "full" : "address"} />
                   </p>
                 )}
                 {bccEntries.length > 0 && (
-                  <p className="text-xs text-neutral-500">
+                  <p className="truncate text-xs text-neutral-500 [&_button]:max-w-full [&_button]:truncate [&_button]:align-bottom">
                     {t("message.bcc")} <RecipientList entries={bccEntries} mailboxId={message.mailboxId} style={showFullRecipientAddresses ? "full" : "address"} />
                   </p>
                 )}
               </div>
             </div>
             <div className="flex shrink-0 items-center gap-2">
-              <p className="hidden text-xs sm:block">{messageDate(true)}</p>
+              <p className="hidden text-xs text-neutral-500 sm:block">{messageDate(true)}</p>
               <ThreadMessageActions
                 message={currentThreadMessage}
                 mailboxId={message.mailboxId}
                 ownAddress={ownAddress}
                 ownAddresses={ownAddresses}
                 starOnly={!thread.messages.some((threadMessage) => threadMessage.id === message.id) || !thread.messages.some((threadMessage) => threadMessage.id !== message.id)}
-                detailsOpen={detailsOpen}
-                onToggleDetails={() => setDetailsOpen((open) => !open)}
               />
             </div>
           </div>
@@ -414,16 +469,11 @@ function MessageDetailContent({ messageId }: { messageId: string }) {
             detailsOpen={detailsOpen}
             onViewDetails={() => setDetailsOpen((open) => !open)}
             announce
-            className="mb-4 px-4 sm:px-0 sm:pl-[78px] sm:pr-4"
+            className="mb-4 px-4 sm:px-0 sm:pl-[var(--reader-indent,30px)] sm:pr-4"
           />
 
-          {detailsOpen && (
-            <div className="mb-4 px-4 sm:px-0 sm:pl-[78px] sm:pr-4">
-              <MessageDetailsPanel message={message} onClose={() => setDetailsOpen(false)} />
-            </div>
-          )}
-          {scheduledAt && <div className="px-4 sm:px-0 sm:pl-[78px]"><ScheduledSendBanner messageId={message.id} scheduledAt={scheduledAt} onRescheduled={(next) => setData((current) => current ? { ...current, scheduledAt: next } : current)} /></div>}
-          <div className="prose max-w-none px-4 text-neutral-900 sm:px-0 sm:pl-[78px]">
+          {scheduledAt && <div className="px-4 sm:px-0 sm:pl-[var(--reader-indent,30px)]"><ScheduledSendBanner messageId={message.id} scheduledAt={scheduledAt} onRescheduled={(next) => setData((current) => current ? { ...current, scheduledAt: next } : current)} /></div>}
+          <div className="prose max-w-none px-4 text-neutral-900 sm:px-0 sm:pl-[var(--reader-indent,30px)]">
             {bodyError ? (
               <div role="alert" className="not-prose rounded-lg border border-neutral-200 bg-neutral-50 p-4">
                 <p className="text-sm text-neutral-700">{t("source.loadFailed")}</p>
@@ -454,7 +504,7 @@ function MessageDetailContent({ messageId }: { messageId: string }) {
             ))}
           </div>
           {cloudAttachmentResult.attachments.length > 0 && (
-            <section className="mt-8 border-t border-neutral-100 px-4 py-6 sm:px-0 sm:pl-[78px]">
+            <section className="mt-8 border-t border-neutral-100 px-4 py-6 sm:px-0 sm:pl-[var(--reader-indent,30px)]">
               <h2 className="mb-3 text-sm font-semibold text-neutral-900">
                 {t("message.cloudFiles", { count: cloudAttachmentResult.attachments.length })}
               </h2>
@@ -484,7 +534,7 @@ function MessageDetailContent({ messageId }: { messageId: string }) {
             </section>
           )}
           {attachments.length > 0 && (
-            <section className="mt-8 border-t border-neutral-100 px-4 py-6 sm:px-0 sm:pl-[78px]">
+            <section className="mt-8 border-t border-neutral-100 px-4 py-6 sm:px-0 sm:pl-[var(--reader-indent,30px)]">
               <div className="mb-3 flex items-center justify-between gap-3">
                 <h2 className="text-sm font-semibold text-neutral-900">
                   {t("message.attachments", { count: attachments.length })}
@@ -534,6 +584,19 @@ function MessageDetailContent({ messageId }: { messageId: string }) {
         }}
       />
     </div>
+    <MessageReplyBar
+      key={message.id}
+      mailboxId={message.mailboxId}
+      senderAddress={message.fromAddr}
+      direction={message.direction}
+      subject={message.subject}
+      bodyText={body?.textBody}
+      bodyHtml={body?.htmlBody}
+      ownAddress={ownAddress}
+      ownAddresses={ownAddresses}
+      message={message}
+      messageMeta={message}
+    />
   </ConversationNotesProvider>
   );
 }

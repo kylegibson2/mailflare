@@ -9,7 +9,10 @@ import { Tooltip } from "@/components/ui/tooltip";
 import { useSelectedMailbox } from "@/components/mailbox-provider";
 import { authFetch } from "@/lib/auth/client";
 import { fetchCachedMessageDetail, getCachedMessageDetail } from "@/lib/messages/detail-cache";
+import { fetchInviteCard, getCachedInviteCard } from "@/lib/calendar/invite-cache";
+import { findInviteAttachment } from "@/lib/calendar/invite-attachment";
 import { FULL_ROUTE_PREFETCH } from "@/lib/navigation/prefetch";
+import type { CachedMessageDetail } from "@/lib/messages/detail-cache-types";
 import type { MessageNavigationResponse } from "@/app/api/messages/navigation/types";
 import type { MessageDetailNavigationContextValue, MessageDetailNavigationProps, MessageDetailNavigationProviderProps, MessageDetailNavigationSnapshot, OpenedUnreadMessages } from "./message-detail-navigation-types";
 import { getAutoAdvanceId, getMessageDetailNavigationState, takeOpenedUnreadMessage } from "./message-detail-navigation-utils";
@@ -18,12 +21,19 @@ import { useConversationView } from "./use-conversation-view";
 
 const NavigationContext = createContext<MessageDetailNavigationContextValue | null>(null);
 
+/** Seed the invite cache once the detail is known, or right away when the attachment state is still unknown. */
+function warmMessageInvite(messageId: string, detail?: CachedMessageDetail) {
+	if (getCachedInviteCard(messageId) !== undefined) return;
+	if (!detail?.attachments || !findInviteAttachment(detail.attachments)) return;
+	void fetchInviteCard(messageId).catch(() => {});
+}
+
 export function MessageDetailNavigationProvider({ children, config, currentMessageId }: MessageDetailNavigationProviderProps) {
 	const { selectedMailbox, isLoading: mailboxesLoading } = useSelectedMailbox();
 	const [conversationView] = useConversationView();
 	const grouped = conversationView && config.folder !== "drafts";
 	const mailboxId = selectedMailbox?.id;
-	const key = `${config.folder}:${config.folderId ?? ""}:${mailboxId ?? "all"}:${grouped}`;
+	const key = `${config.folder}:${config.folderId ?? ""}:${config.labelId ?? ""}:${mailboxId ?? "all"}:${grouped}`;
 	const [snapshot, setSnapshot] = useState<MessageDetailNavigationSnapshot>({ key: "", entries: [] });
 	const [openedUnread, setOpenedUnread] = useState<OpenedUnreadMessages>({ key: "", ids: new Set() });
 	const recordUnread = useCallback((messageId: string) => {
@@ -47,7 +57,8 @@ export function MessageDetailNavigationProvider({ children, config, currentMessa
 		const messageId = takeOpenedUnreadMessage();
 		// eslint-disable-next-line react-hooks/set-state-in-effect -- consumes a one-shot sessionStorage handoff, a side effect that cannot run during render.
 		if (messageId) recordUnread(messageId);
-	}, [recordUnread]);
+		// The provider is already mounted when a message is opened beside the empty reader.
+	}, [recordUnread, currentMessageId]);
 
 	// Re-anchor if the open message falls outside the loaded window.
 	const currentIndex = snapshot.key === key && currentMessageId
@@ -64,6 +75,7 @@ export function MessageDetailNavigationProvider({ children, config, currentMessa
 		let cancelled = false;
 		const params = new URLSearchParams({ folder: config.folder });
 		if (config.folderId) params.set("folderId", config.folderId);
+		if (config.labelId) params.set("labelId", config.labelId);
 		if (mailboxId) params.set("mailboxId", mailboxId);
 		if (grouped) params.set("group", "thread");
 		params.set("around", requestAnchor);
@@ -79,7 +91,7 @@ export function MessageDetailNavigationProvider({ children, config, currentMessa
 				if (!cancelled) setSnapshot({ key, entries: [] });
 			});
 		return () => { cancelled = true; };
-	}, [config.folder, config.folderId, grouped, key, mailboxId, mailboxesLoading, requestAnchor]);
+	}, [config.folder, config.folderId, config.labelId, grouped, key, mailboxId, mailboxesLoading, requestAnchor]);
 
 	const unreadIds = openedUnread.key === key ? openedUnread.ids : null;
 	const droppedIds = dropped.key === key ? dropped.ids : null;
@@ -128,8 +140,15 @@ export function MessageDetailNavigation({ messageId, unread }: MessageDetailNavi
 	useEffect(() => {
 		if (!previousId && !nextId) return;
 		const warm = (id: string | null) => {
-			if (!id || getCachedMessageDetail(id)?.body) return;
-			void fetchCachedMessageDetail(id, true).catch(() => {});
+			if (!id) return;
+			const cached = getCachedMessageDetail(id);
+			if (cached?.body) {
+				warmMessageInvite(id, cached);
+				return;
+			}
+			void fetchCachedMessageDetail(id, true)
+				.then((detail) => warmMessageInvite(id, detail))
+				.catch(() => {});
 		};
 		const run = () => {
 			warm(previousId);
@@ -146,10 +165,18 @@ export function MessageDetailNavigation({ messageId, unread }: MessageDetailNavi
 	if (!context) return null;
 	const hrefPrefix = context.hrefPrefix;
 
-	function prefetchMessage(id: string | null) {
+	function prefetchMessage(id: string | null, immediateInvite = false) {
 		if (!id) return;
 		router.prefetch(`${hrefPrefix}/${id}`, FULL_ROUTE_PREFETCH);
-		if (!getCachedMessageDetail(id)?.body) void fetchCachedMessageDetail(id, true).catch(() => {});
+		const cached = getCachedMessageDetail(id);
+		if (immediateInvite) warmMessageInvite(id, cached);
+		if (cached?.body) {
+			warmMessageInvite(id, cached);
+			return;
+		}
+		void fetchCachedMessageDetail(id, true)
+			.then((detail) => warmMessageInvite(id, detail))
+			.catch(() => {});
 	}
 
 	return (
@@ -162,37 +189,39 @@ export function MessageDetailNavigation({ messageId, unread }: MessageDetailNavi
 			<Tooltip label={t("message.nav.newer")}>
 				<Button
 					type="button"
-					variant="ghost"
-					size="roundedSM"
+					variant="round"
+					size="round"
+					className="text-fg"
 					aria-label={t("message.nav.newer")}
 					disabled={!previousId}
 					onPointerEnter={() => prefetchMessage(previousId)}
 					onFocus={() => prefetchMessage(previousId)}
-					onTouchStart={() => prefetchMessage(previousId)}
+					onTouchStart={() => prefetchMessage(previousId, true)}
 					onClick={() => {
-						prefetchMessage(previousId);
-						if (previousId) router.push(`${hrefPrefix}/${previousId}`);
+						prefetchMessage(previousId, true);
+						if (previousId) window.history.pushState(null, "", `${hrefPrefix}/${previousId}`);
 					}}
 				>
-					<ChevronLeft size={18} />
+					<ChevronLeft size={14} strokeWidth={4} />
 				</Button>
 			</Tooltip>
 			<Tooltip label={t("message.nav.older")}>
 				<Button
 					type="button"
-					variant="ghost"
-					size="roundedSM"
+					variant="round"
+					size="round"
+					className="text-fg"
 					aria-label={t("message.nav.older")}
 					disabled={!nextId}
 					onPointerEnter={() => prefetchMessage(nextId)}
 					onFocus={() => prefetchMessage(nextId)}
-					onTouchStart={() => prefetchMessage(nextId)}
+					onTouchStart={() => prefetchMessage(nextId, true)}
 					onClick={() => {
-						prefetchMessage(nextId);
-						if (nextId) router.push(`${hrefPrefix}/${nextId}`);
+						prefetchMessage(nextId, true);
+						if (nextId) window.history.pushState(null, "", `${hrefPrefix}/${nextId}`);
 					}}
 				>
-					<ChevronRight size={18} />
+					<ChevronRight size={14} strokeWidth={4} />
 				</Button>
 			</Tooltip>
 		</div>
