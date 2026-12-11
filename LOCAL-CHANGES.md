@@ -17,3 +17,21 @@ File: src/components/messages/message-folder-page.tsx, compact row only
 Result: each row is two lines (sender + time, subject) at about half the
 previous height. Approved by Kyle on 2026-12-10 (he asked for a more compact
 email list; Mailflare has no density setting).
+
+## 2. Second inbox switcher beside the search field (2026-12-10)
+
+File: src/app/(dashboard)/layout.tsx
+
+- A second MailboxSelector (the avatar/account menu used to switch inboxes)
+  is rendered immediately after the MailSearchInput in the mail header, in
+  addition to the original at the far right. Both share the same mailbox
+  selection state. Asked for by Kyle on 2026-12-10.
+
+## 3. Upgrade button removed (2026-12-10)
+
+File: src/components/license-indicator.tsx
+
+- The component now renders nothing, so the UPGRADE pill no longer appears
+  in the dashboard, admin, calendar or drive headers. The "Powered by
+  Mailflare" version text in the sidebar is untouched. Asked for by Kyle on
+  2026-12-10.
