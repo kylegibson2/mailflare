@@ -20,16 +20,10 @@ Result: each row is two lines (sender + time, subject) at about half the
 previous height. Approved by Kyle on 2026-12-10 (he asked for a more compact
 email list; Mailflare has no density setting).
 
-## 2. Second inbox switcher beside the search field (2026-12-10)
+Removed: a second inbox switcher beside the search field was added on
+2026-12-10 and removed again the next day at Kyle's word — do not re-add it.
 
-File: packages/plugin-app-email/src/pages/(dashboard)/layout.tsx
-
-- A second MailboxSelector (the avatar/account menu used to switch inboxes)
-  is rendered immediately after the MailSearchInput in the mail header, in
-  addition to the original at the far right. Both share the same mailbox
-  selection state. Asked for by Kyle on 2026-12-10.
-
-## 3. Upgrade button removed (2026-12-10)
+## 2. Upgrade button removed (2026-12-10)
 
 File: src/components/license-indicator.tsx
 
