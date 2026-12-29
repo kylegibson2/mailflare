@@ -98,3 +98,10 @@ a decision, not a side effect.
 ## 5. Second inbox switcher beside the search field (2026-12-10) — dropped
 
 Removed on 2026-12-11 at Kyle's word. Do not re-add.
+
+## 6. Inbox switcher list sorted by domain, then email (2026-12-29)
+
+At Kyle's word. In src/components/mailbox-selector.tsx the INBOXES list
+(otherMailboxes) is sorted by hostname, then by full address, instead of
+arriving in creation order. Display order only — the selected mailbox
+still sits on top, and nothing else that lists mailboxes changed.
