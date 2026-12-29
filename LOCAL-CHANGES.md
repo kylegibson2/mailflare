@@ -63,22 +63,37 @@ Files: src/app/(admin)/admin/page.tsx, src/components/admin-nav.tsx
   app-password and credential settings live in the user settings area,
   not in the admin Accounts section, and are unaffected.
 
-## 4. Spam filter: SpamLite stays — do not let the config flip it (2026-12-29)
+## 4. Spam filter: switched to SpamML at Kyle's pick (2026-12-29) — supersedes the same-day SpamLite decision
 
-mailflare.config.json names "email-spamlite": "0.1.0" on purpose.
+**Override past decision**: §4 as written this morning (2026-12-29,
+"SpamLite stays — do not let the config flip it") → reversed the same day
+at Kyle's explicit pick ("A. Switch, observe mode first, then score").
 
-SpamLite is the old in-core filter; it reads Kyle's trained tables
-(spam_token_stats, spam_reputation, spam_feedback), so his training keeps
-counting. Upstream's default filter is now SpamML (email-spamml), a
-separate model that never reads those tables — under SpamML the training
-sits unused.
+mailflare.config.json now names "email-spamml": "0.2.1"; the
+"email-spamlite": "0.1.0" entry is removed.
 
-The trap: the build only auto-adds SpamLite for configs that pin app-email
-below 1.1.0 (KEPT_PROVIDERS in scripts/resolve-plugins-utils.mjs). This
-config pins app-email at 1.1.1 (change 1), so without the explicit
-email-spamlite entry the build would take app-email's declared default
-and install SpamML instead. Never "align the config to upstream defaults"
-without naming email-spamlite: that flip is a decision, not a side effect.
+What the switch shelves, deletes nothing: SpamLite's trained tables
+(spam_token_stats, spam_reputation, spam_feedback) sit unused by SpamML
+(spam_reputation still feeds core's basic sender-history checks), and the
+external lookups SpamLite wired in (Spamhaus DQS, abuse.ch URLhaus,
+domain age — keys stay saved in app_settings) go dormant, because SpamML
+does no external lookups. Scoring after the switch is core basic checks
+plus SpamML's signals. Rollback is one commit: restore the
+email-spamlite entry, remove email-spamml — training and keys revive
+as-is.
+
+SpamML starts in observe mode: a settings record
+(plugin_records, plugin_id email-spamml, collection $settings, record
+default, data {"mode":"observe"}) was written to D1 before this deploy
+landed, so the model counts but moves nothing until the mode is flipped
+to score at Kyle's word. Its per-mailbox learner is seeded from the
+messages already in MailFlare that Kyle marked (41 spam, 1 ham on
+kyle@kylegibson.net; 1 ham on kyle@kylecgibson.dev), written as learned
+records in the plugin's own storage shape.
+
+The old trap still applies in reverse: never "align the config to
+upstream defaults" casually — whichever spam provider is named here is
+a decision, not a side effect.
 
 ## 5. Second inbox switcher beside the search field (2026-12-10) — dropped
 
