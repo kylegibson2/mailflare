@@ -7,9 +7,6 @@ import {
   Globe2,
   Activity,
   Settings,
-  Palette,
-  BadgeDollarSign,
-  Users,
   KeyRound,
   Puzzle,
 } from "@/components/icons";
@@ -49,7 +46,6 @@ const coreSection: AdminSectionLinks = {
   links: [
     { href: "/admin", labelKey: "admin.nav.overview", icon: Home },
     { href: "/general", labelKey: "admin.nav.general", icon: Settings, permission: "primary" },
-    { href: "/accounts", labelKey: "admin.nav.accounts", icon: Users },
     { href: "/domains", labelKey: "admin.nav.domains", icon: Globe2, permission: "domains" },
     { href: "/api-keys", labelKey: "admin.nav.apiKeys", icon: KeyRound, permission: "primary" },
   ],
@@ -63,8 +59,6 @@ const administrationSection: AdminSectionLinks = {
     { href: "/updates", labelKey: "admin.nav.system", icon: Puzzle, permission: "primary" },
     { href: "/activity", labelKey: "admin.nav.activity", icon: Activity, permission: "primary" },
     { href: "/backups", labelKey: "admin.nav.backups", icon: Database, permission: "primary" },
-    { href: "/branding", labelKey: "admin.nav.branding", icon: Palette, permission: "primary" },
-    { href: "/licenses", labelKey: "admin.nav.licenses", icon: BadgeDollarSign, permission: "primary" },
   ],
 };
 
