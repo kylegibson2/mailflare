@@ -105,3 +105,46 @@ At Kyle's word. In src/components/mailbox-selector.tsx the INBOXES list
 (otherMailboxes) is sorted by hostname, then by full address, instead of
 arriving in creation order. Display order only — the selected mailbox
 still sits on top, and nothing else that lists mailboxes changed.
+
+## 7. Add note-taker button on the Calls page (2026-12-29)
+
+At Kyle's pick ("Build the Add note-taker button into the calls page").
+Every call on the Calls page gets an "Add note-taker" button. It attaches
+the listening agent built on 2026-12-29 (the separate Worker
+mailflare-notes-agent, which joins the room as a visible participant
+named "Jerry — notes" and transcribes). While the agent is in the room
+the button reads "Note-taker on (N)" with a "Remove note-taker" button
+beside it; the count is the transcript lines heard so far and refreshes
+while it stays on.
+
+Files:
+
+- extensions/plugin-app-calls — the whole app-calls plugin vendored at
+  its pinned release (tag v1.0.2), byte-identical to upstream except
+  src/pages/calls/page.tsx (the button, a NoteTakerButton component in
+  the meeting row) and src/pages/calls/page-utils.ts (the three calls to
+  the endpoint below). Same adoption mechanics as §1: the folder's
+  package.json version equals the mailflare.config.json pin (1.0.2) and
+  its mailflare.repository matches (coworkinc/plugin-app-calls), so the
+  build uses the folder and downloads nothing over it. No .git inside.
+  If a future update pins app-calls to a different version, re-vendor
+  the newly pinned release and re-apply these two file edits.
+- src/app/api/calls/notes-agent/route.ts — new core endpoint, behind
+  the same session auth and app gate as /api/calls/meetings. GET reports
+  the agent's state for one of the account's calls, POST mints the
+  agent's RealtimeKit token (the "agent" preset participant, created or
+  refreshed through the Cloudflare API with CF_ACCOUNT_ID and
+  CF_VIDEO_TOKEN/CF_TOKEN — the same credential the video provider
+  uses; the RealtimeKit app id comes from CF_VIDEO_APP_ID or the Calls
+  settings, exactly as the provider resolves it) and tells the agent
+  Worker to join, DELETE tells it to leave.
+
+The button's labels are plain English in the plugin file, not
+language-file keys — this is the fork's own addition.
+
+Enabling it is install state, not code: the endpoint reads
+NOTES_AGENT_URL and NOTES_AGENT_KEY from the Worker's variables (set on
+the "mailflare" Worker on 2026-12-29, pointing at
+mailflare-notes-agent.kylegibson.workers.dev with that Worker's control
+key). While either variable is missing the endpoint answers
+configured: false and the buttons never render.
