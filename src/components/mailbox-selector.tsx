@@ -250,12 +250,7 @@ export function MailboxSelector({ initialUser, hideApps }: MailboxSelectorProps 
 		? selectedMailboxAvatarUrl ?? `/api/mailboxes/${selectedMailbox.id}/avatar`
 		: avatarUrl;
 	const identityPending = isLoading && !selectedMailbox;
-	// Kyle's order (2026-12-29): the switcher list sorts by domain, then by email address.
-	const otherMailboxes = mailboxes
-		.filter((mailbox) => mailbox.id !== selectedMailbox?.id)
-		.sort((a, b) =>
-			a.hostname.localeCompare(b.hostname) || getMailboxAddress(a).localeCompare(getMailboxAddress(b)),
-		);
+	const otherMailboxes = mailboxes.filter((mailbox) => mailbox.id !== selectedMailbox?.id);
 	const adminActive = isAdminPath(pathname);
 
 	async function logout() {
