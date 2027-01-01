@@ -32,22 +32,33 @@ the version pinned in mailflare.config.json — no fork file carries the
 edit. Kyle approved vendoring the plugin on 2026-12-28.
 
 How the vendored copy survives the build: the whole plugin at the pinned
-release (tag v1.1.1) is committed at extensions/plugin-app-email,
+release (tag v1.2.0) is committed at extensions/plugin-app-email,
 byte-identical to upstream except the one file above. In the build,
 scripts/fetch-plugins.mjs adopts a plain folder sitting at
-extensions/plugin-<id>: it is renamed to extensions/plugin-app-email@1.1.1,
-and because its package.json version equals the pin (1.1.1) and its
+extensions/plugin-<id>: it is renamed to extensions/plugin-app-email@1.2.0,
+and because its package.json version equals the pin (1.2.0) and its
 mailflare.repository matches (coworkinc/plugin-app-email), nothing is
 downloaded over it; the build then uses that folder. Verified locally with
 the build's own fetch step on 2026-12-29, the same way as on 2026-12-28.
 Do not put a .git inside the vendored folder (git cannot carry a .git
 path, and none is needed).
 
-The pin goes with it: mailflare.config.json pins app-email to 1.1.1.
+The pin goes with it: mailflare.config.json pins app-email to 1.2.0.
 If a future update ever pins app-email to a different version, the build
 will download that release fresh and the tight list silently reverts.
 Re-vendor the newly pinned release and re-apply the edit above instead of
 just bumping the vendored package.json version.
+
+Moved onto app-email 1.2.0 on 2027-01-01, at Kyle's word: upstream v0.7.4
+pins app-email 1.2.0, whose headline change is shift-click range select
+in the message list. The whole vendored plugin is now the v1.2.0 release
+with the same one-file edit re-applied on top, and the
+mailflare.config.json pin went 1.1.1 -> 1.2.0 with it, so shift-click
+range select is included in this build. The edit applied cleanly:
+upstream's 1.2.0 changes to message-folder-page.tsx (the shift-click
+handlers and range selection) do not touch the compact-row lines the
+edit changes, and the preview value the edit removes is still computed
+only for that row (the wide row calls getMessagePreview itself).
 
 ## 2. Upgrade button removed (2026-12-10) — re-applied on v0.7.3, 2026-12-29
 
