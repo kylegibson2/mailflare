@@ -1,0 +1,37 @@
+{
+	"name": "@mailflare/plugin-app-gridcraft",
+	"version": "1.0.0",
+	"private": true,
+	"type": "module",
+	"exports": {
+		".": "./src/index.ts",
+		"./pages": "./src/pages.tsx"
+	},
+	"mailflare": {
+		"id": "app-gridcraft",
+		"name": "GridCraft",
+		"description": "Spreadsheets in the GridCraft editor.",
+		"kind": "app",
+		"legacy": false,
+		"requires": {},
+		"uses": {},
+		"mailflare": ">=0.5.0",
+		"capabilities": [],
+		"app": {
+			"href": "/gridcraft",
+			"menu": true,
+			"order": 104,
+			"routes": [],
+			"pages": [
+				"/gridcraft"
+			]
+		},
+		"sdk": "^1.0.0",
+		"isolated": true,
+		"repository": "kylegibson2/coworkinc-app-gridcraft"
+	},
+	"dependencies": {
+		"@mailflare/plugin-sdk": "*"
+	},
+	"license": "AGPL-3.0-only"
+}

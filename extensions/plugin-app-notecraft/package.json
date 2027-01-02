@@ -1,0 +1,37 @@
+{
+	"name": "@mailflare/plugin-app-notecraft",
+	"version": "1.0.0",
+	"private": true,
+	"type": "module",
+	"exports": {
+		".": "./src/index.ts",
+		"./pages": "./src/pages.tsx"
+	},
+	"mailflare": {
+		"id": "app-notecraft",
+		"name": "NoteCraft",
+		"description": "Notes in NoteCraft.",
+		"kind": "app",
+		"legacy": false,
+		"requires": {},
+		"uses": {},
+		"mailflare": ">=0.5.0",
+		"capabilities": [],
+		"app": {
+			"href": "/notecraft",
+			"menu": true,
+			"order": 103,
+			"routes": [],
+			"pages": [
+				"/notecraft"
+			]
+		},
+		"sdk": "^1.0.0",
+		"isolated": true,
+		"repository": "kylegibson2/coworkinc-app-notecraft"
+	},
+	"dependencies": {
+		"@mailflare/plugin-sdk": "*"
+	},
+	"license": "AGPL-3.0-only"
+}

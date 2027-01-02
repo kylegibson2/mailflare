@@ -1,0 +1,37 @@
+{
+	"name": "@mailflare/plugin-app-ethercalc",
+	"version": "1.0.0",
+	"private": true,
+	"type": "module",
+	"exports": {
+		".": "./src/index.ts",
+		"./pages": "./src/pages.tsx"
+	},
+	"mailflare": {
+		"id": "app-ethercalc",
+		"name": "EtherCalc",
+		"description": "Shared spreadsheets, edited together live.",
+		"kind": "app",
+		"legacy": false,
+		"requires": {},
+		"uses": {},
+		"mailflare": ">=0.5.0",
+		"capabilities": [],
+		"app": {
+			"href": "/ethercalc",
+			"menu": true,
+			"order": 100,
+			"routes": [],
+			"pages": [
+				"/ethercalc"
+			]
+		},
+		"sdk": "^1.0.0",
+		"isolated": true,
+		"repository": "kylegibson2/coworkinc-app-ethercalc"
+	},
+	"dependencies": {
+		"@mailflare/plugin-sdk": "*"
+	},
+	"license": "AGPL-3.0-only"
+}

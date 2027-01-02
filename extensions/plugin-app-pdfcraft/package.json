@@ -1,0 +1,37 @@
+{
+	"name": "@mailflare/plugin-app-pdfcraft",
+	"version": "1.0.0",
+	"private": true,
+	"type": "module",
+	"exports": {
+		".": "./src/index.ts",
+		"./pages": "./src/pages.tsx"
+	},
+	"mailflare": {
+		"id": "app-pdfcraft",
+		"name": "PdfCraft",
+		"description": "PDF tools in PdfCraft.",
+		"kind": "app",
+		"legacy": false,
+		"requires": {},
+		"uses": {},
+		"mailflare": ">=0.5.0",
+		"capabilities": [],
+		"app": {
+			"href": "/pdfcraft",
+			"menu": true,
+			"order": 102,
+			"routes": [],
+			"pages": [
+				"/pdfcraft"
+			]
+		},
+		"sdk": "^1.0.0",
+		"isolated": true,
+		"repository": "kylegibson2/coworkinc-app-pdfcraft"
+	},
+	"dependencies": {
+		"@mailflare/plugin-sdk": "*"
+	},
+	"license": "AGPL-3.0-only"
+}

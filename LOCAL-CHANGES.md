@@ -166,3 +166,47 @@ the "mailflare" Worker on 2026-12-29, pointing at
 mailflare-notes-agent.kylegibson.workers.dev with that Worker's control
 key). While either variable is missing the endpoint answers
 configured: false and the buttons never render.
+
+## 8. Suite tiles in the app grid (2027-01-01)
+
+Phase 1 of the MailFlare suite plan, at Kyle's pick of the redirect
+route (2027-01-01). Mailflare's build refuses an app tile whose address
+does not start with "/" (validateApps in
+scripts/resolve-plugins-utils.mjs), so a tile cannot point straight at
+an outside app, and Kyle declined patching that core check. Instead
+each tile is a tiny local app plugin whose only screen sends the
+browser on to the real app:
+
+| Tile | Address in Mailflare | Opens |
+| --- | --- | --- |
+| EtherCalc | /ethercalc | https://ethercalc.kylegibson.net |
+| WordCraft | /wordcraft | https://wordcraft.kylegibson.net |
+| PdfCraft | /pdfcraft | https://pdfcraft.kylegibson.net |
+| NoteCraft | /notecraft | https://notecraft.kylegibson.net |
+| GridCraft | /gridcraft | https://gridcraft.kylegibson.net |
+| FileOS Cloud | /fileos | https://fileos-cloud.kylegibson.workers.dev |
+
+Files, per app (app-ethercalc shown; the other five are the same shape
+with their own id, name, address and target):
+
+- extensions/plugin-app-ethercalc — the whole plugin: package.json,
+  icon.png (a generated letter tile), src/index.ts (the plugin
+  definition), src/pages.tsx and src/pages/ethercalc/page.tsx — a
+  client screen whose only job is window.location.replace to the
+  target, so the hop shows no page of its own. menu is true because
+  the launcher grid only shows menu apps (plugin-app-launcher renders
+  the apps with menu set), so the six tiles also appear in the sidebar
+  app list; order 100-105 puts them after the built-in apps.
+- mailflare.config.json — one pin per plugin in the community shape,
+  "kylegibson2/coworkinc-app-ethercalc": "1.0.0". Each folder's
+  package.json version equals its pin and its mailflare.repository
+  matches the pin's repository, so the build adopts the folder and
+  downloads nothing — those repositories do not exist on GitHub and
+  never need to. Same adoption mechanics as §1 and §7. No .git inside.
+
+Re-carry after an auto-update: restore this file, the six folders
+under extensions/ (plugin-app-ethercalc, plugin-app-wordcraft,
+plugin-app-pdfcraft, plugin-app-notecraft, plugin-app-gridcraft,
+plugin-app-fileos) and the six pins in mailflare.config.json; nothing
+else. If upstream ever lets a tile point at an https address, these
+six plugins can be replaced by direct tiles and this section dropped.
